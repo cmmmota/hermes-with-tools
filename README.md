@@ -8,6 +8,7 @@ This image extends the base Hermes Agent image with the following tools:
 
 - **`kubectl`**: The Kubernetes command-line tool, used for communicating with a Kubernetes cluster's control plane.
 - **`gh`**: The GitHub CLI, providing a command-line interface for GitHub features like issues, pull requests, and GitHub Actions.
+- **`gt`**: [gitea-cli](https://gitea.com/gitea/cli), Gitea's official CLI, for the self-hosted Gitea. It authenticates from `GITEA_TOKEN` and `GITEA_INSTANCE_URL`, and `gt auth git-credential` serves git's HTTPS credentials from the same token.
 - **`jq`**: A lightweight and flexible command-line JSON processor, perfect for parsing and manipulating API responses.
 - **`caldav`**: A Python CalDAV client library, pre-installed in the agent's virtual environment.
 - **`uv`**, **`uvx`**: Hermes' pinned copies of the Python package manager, put on `PATH` for skills that run them directly.
@@ -53,6 +54,7 @@ To run the container locally and verify the tools are installed:
 docker run --rm -it gitea.bcdhome.net/bcdhome/hermes-with-tools:latest bash
 kubectl version --client
 gh --version
+gt version
 jq --version
 uv --version
 /opt/hermes/.venv/bin/python3 -c "import caldav; print('caldav version:', caldav.__version__)"

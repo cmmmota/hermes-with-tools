@@ -26,6 +26,24 @@ RUN url="https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/$(dpkg --print-a
     && echo "$(curl -fsSL "$url.sha256")  /usr/local/bin/kubectl" | sha256sum -c - \
     && chmod 0755 /usr/local/bin/kubectl \
     && kubectl version --client
+# gt (gitea-cli) is Gitea's official CLI, the gh of the self-hosted Gitea; tea is
+# archived. It is a static release binary checked against the release's
+# checksums.txt. In the pod it authenticates from GITEA_TOKEN plus
+# GITEA_INSTANCE_URL and never stores them, and `gt auth git-credential` answers
+# git's HTTPS pushes from the same token, so no login state lives on the PVC.
+# The update notifier is off: uid 10000 cannot replace /usr/local/bin/gt anyway.
+# renovate: datasource=gitea-releases depName=gitea/cli
+ARG GT_VERSION=v2.1.0
+ENV GITEA_CLI_NO_UPDATE_NOTIFIER=1
+RUN version="${GT_VERSION#v}" \
+    && asset="gitea-cli-${version}-linux-$(dpkg --print-architecture)" \
+    && base="https://gitea.com/gitea/cli/releases/download/${GT_VERSION}" \
+    && cd /tmp \
+    && curl -fsSLO "$base/$asset" \
+    && curl -fsSL "$base/checksums.txt" | grep -E "  ${asset}\$" | sha256sum -c - \
+    && install -m 0755 "$asset" /usr/local/bin/gt \
+    && rm -f "$asset" \
+    && gt version
 # Skills run uv and uvx directly, but Hermes keeps its pinned copies in a versioned
 # tool store dir that is not on PATH. The glob survives upstream uv bumps, and the
 # build fails unless it matches exactly one directory.
