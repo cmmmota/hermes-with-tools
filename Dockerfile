@@ -59,6 +59,13 @@ RUN set -- /opt/hermes/tools/uv-*/ \
 # every venv file into this layer even when the owner is unchanged.
 # uv's cache is a BuildKit cache mount on another filesystem, so it copies instead
 # of hardlinking.
+# firecrawl-py adds maxAge and storeInCache to every scrape, and a self-hosted
+# Firecrawl server rejects both with a 400 (firecrawl/firecrawl#6133), which breaks
+# web_extract. The two defaults are deleted from the SDK so the server applies its
+# own. The build fails unless both lines are found and the SDK then omits them;
+# drop this once #6133 is fixed.
+ARG FIRECRAWL_CACHE_DEFAULTS='^[[:space:]]+"(max_age": 14400000,|store_in_cache": True)$'
+ARG FIRECRAWL_CACHE_CHECK='from firecrawl.v2.types import ScrapeOptions; from firecrawl.v2.utils.validation import prepare_scrape_options as p; d = p(ScrapeOptions(formats=["markdown"])); assert not {"maxAge", "storeInCache"} & d.keys(), d'
 RUN --mount=type=cache,target=/root/.cache/uv \
     owner=$(stat -c '%u:%g' /opt/hermes/.venv) \
     && UV_LINK_MODE=copy uv pip install --python /opt/hermes/.venv/bin/python3 \
@@ -66,6 +73,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
         "hindsight-client==0.10.1" \
         "firecrawl-py==4.53.2" \
         "edge-tts==7.3.1" \
+    && set -- /opt/hermes/.venv/lib/python3*/site-packages/firecrawl/v2/utils/validation.py \
+    && [ "$#" -eq 1 ] \
+    && [ "$(grep -cE "$FIRECRAWL_CACHE_DEFAULTS" "$1")" -eq 2 ] \
+    && sed -i -E "/$FIRECRAWL_CACHE_DEFAULTS/d" "$1" \
+    && PYTHONDONTWRITEBYTECODE=1 /opt/hermes/.venv/bin/python3 -c "$FIRECRAWL_CACHE_CHECK" \
     && find /opt/hermes/.venv \( ! -user "${owner%:*}" -o ! -group "${owner#*:}" \) \
         -exec chown -h "$owner" {} +
 # The claude CLI backs the claude-subscription-directsdk provider plugin, which
