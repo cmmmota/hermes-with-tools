@@ -70,3 +70,76 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+
+  # Renovate shows release notes on image-update PRs when the source repository
+  # has a release whose tag matches the image tag. The image tag is the
+  # hermes-agent base version, so publish one release per base version. Gitea
+  # creates the git tag at the build commit when it does not exist yet, which
+  # also gives Renovate a compare anchor for the next release.
+  release:
+    needs: build-and-push
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Publish a release for the base version
+        env:
+          API_URL: ${{ github.api_url }}
+          REPO: ${{ github.repository }}
+          API_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          base=$(sed -n -E 's/^FROM nousresearch\/hermes-agent:([^@[:space:]]+).*/\1/p' Dockerfile)
+          if [ -z "$base" ]; then
+            echo "::error::Could not read the hermes-agent base version from the Dockerfile"
+            exit 1
+          fi
+          code=$(curl -s -o /dev/null -w '%{http_code}' \
+            -H "Authorization: token ${API_TOKEN}" \
+            "${API_URL}/repos/${REPO}/releases/tags/${base}")
+          if [ "$code" = "200" ]; then
+            echo "release ${base} already exists; nothing to do"
+            exit 0
+          fi
+          # The release tag is created by the API call below, so it does not
+          # exist yet in the checkout; log against HEAD (the tag will point at
+          # this same commit).
+          prev=$(git for-each-ref --sort=-committerdate --format='%(refname:strip=2)' refs/tags | grep -vx "$base" | head -1 || true)
+          if [ -n "$prev" ]; then
+            range="${prev}..HEAD"
+            section="Changes since ${prev}"
+          else
+            range="HEAD"
+            section="Changes (full history)"
+          fi
+          image=$(echo "${REPO}" | tr '[:upper:]' '[:lower:]')
+          {
+            echo "Custom Hermes agent image built on nousresearch/hermes-agent:${base}."
+            echo ""
+            echo "Image: gitea.bcdhome.net/${image}:${base}"
+            echo ""
+            echo "### ${section}"
+          } > release-body.md
+          git log -n 50 --no-merges --pretty=tformat:'- %s' "$range" >> release-body.md
+          total=$(git log --no-merges --oneline "$range" | wc -l)
+          if [ "$total" -gt 50 ]; then
+            echo "- ... and $((total - 50)) more commits" >> release-body.md
+          fi
+          TAG="$base" python3 -c 'import json, os; print(json.dumps({"tag_name": os.environ["TAG"], "name": os.environ["TAG"], "body": open("release-body.md").read(), "target_commitish": os.environ["SHA"]}))' > release-payload.json
+          http=$(curl -s -o release-resp.json -w '%{http_code}' -X POST \
+            -H "Authorization: token ${API_TOKEN}" \
+            -H "Content-Type: application/json" \
+            -d @release-payload.json \
+            "${API_URL}/repos/${REPO}/releases")
+          if [ "$http" != "201" ]; then
+            echo "::error::Release creation failed (HTTP ${http}): $(cat release-resp.json)"
+            exit 1
+          fi
+          echo "Published release ${base}"
