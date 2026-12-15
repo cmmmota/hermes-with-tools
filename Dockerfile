@@ -1,8 +1,12 @@
 FROM nousresearch/hermes-agent:v1.0.4@sha256:d4d5a7ccb8970eb225a094b96e310c3ab72f7ce271d79e9c54e91b5e7bf2bd7b
 
-# Install gh (GitHub CLI), jq and openscad. gh is not in Debian, so its apt source
-# is added; the base image already ships curl and ca-certificates, and the key is
-# published dearmored, so gnupg is not needed.
+# Install gh (GitHub CLI), jq, openscad and the headless-render stack for
+# OpenSCAD PNG export. gh is not in Debian, so its apt source is added; the base
+# image already ships curl and ca-certificates, and the key is published dearmored,
+# so gnupg is not needed. Xvfb supplies the display OpenSCAD insists on and Mesa
+# rasterizes on the CPU, so no GPU is needed: libglx-mesa0 is the GLX vendor and
+# libgl1-mesa-dri the software DRI modules, neither of which is in openscad's
+# dependency tree; xauth is only a Recommends of xvfb, but xvfb-run needs it.
 # The package lists and downloads live in BuildKit cache mounts, which never reach
 # the image, so a rebuild after a base image bump downloads nothing it already has.
 # docker-clean is removed because it deletes the downloads after every install.
@@ -16,7 +20,24 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     && apt-get update && apt-get install -y --no-install-recommends \
         gh \
         jq \
-        openscad
+        openscad \
+        xvfb \
+        xauth \
+        libglx-mesa0 \
+        libgl1-mesa-dri
+# Build-time smoke test for the render stack: Xvfb gives OpenSCAD a display and
+# Mesa's software rasterizer renders on the CPU, so `openscad --render -o out.png`
+# works headless. It runs as uid 10000, the pod's uid, because Xvfb creates its
+# lock and socket files fresh there, and `timeout` turns a hung X server or
+# renderer into a fast, obvious build failure. OpenSCAD exits 0 even when the
+# render fails, so the exit code proves nothing: the gate checks the PNG
+# signature, the 800x600 dimensions, and a plausible file size instead.
+RUN printf 'cube(10);\n' > /tmp/smoke.scad \
+    && HOME=/tmp setpriv --reuid=10000 --regid=10000 --clear-groups \
+        timeout 120 xvfb-run -a openscad --render --imgsize=800,600 -o /tmp/smoke.png /tmp/smoke.scad \
+    && /usr/bin/python3 -c "import struct; d = open('/tmp/smoke.png', 'rb').read(24); assert d[:8] == b'\x89PNG\r\n\x1a\n' and struct.unpack('>II', d[16:24]) == (800, 600), 'smoke render is not an 800x600 PNG'" \
+    && size=$(stat -c%s /tmp/smoke.png) && [ "$size" -gt 1024 ] && echo "smoke.png: $size bytes" \
+    && rm -rf /tmp/smoke.scad /tmp/smoke.png /tmp/.config /tmp/.X11-unix /tmp/.X*-lock
 # kubectl must stay within one minor of the cluster, so it is the release binary
 # pinned here (and tracked by Renovate) rather than a pkgs.k8s.io minor channel.
 # renovate: datasource=github-releases depName=kubernetes/kubernetes

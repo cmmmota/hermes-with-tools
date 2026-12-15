@@ -10,6 +10,7 @@ This image extends the base Hermes Agent image with the following tools:
 - **`gh`**: The GitHub CLI, providing a command-line interface for GitHub features like issues, pull requests, and GitHub Actions.
 - **`gt`**: [gitea-cli](https://gitea.com/gitea/cli), Gitea's official CLI, for the self-hosted Gitea. It authenticates from `GITEA_TOKEN` and `GITEA_INSTANCE_URL`, and `gt auth git-credential` serves git's HTTPS credentials from the same token.
 - **`jq`**: A lightweight and flexible command-line JSON processor, perfect for parsing and manipulating API responses.
+- **`openscad`**: Script-based 3D CAD. Headless PNG export works via `xvfb-run -a openscad --render -o view.png model.scad` (Xvfb display + Mesa CPU rasterization, no GPU). The default Xvfb screen is 1280x1024; for larger `--imgsize` exports pass `--serverargs='-screen 0 WxHx24'` to `xvfb-run`.
 - **`caldav`**: A Python CalDAV client library, pre-installed in the agent's virtual environment.
 - **`uv`**, **`uvx`**: Hermes' pinned copies of the Python package manager, put on `PATH` for skills that run them directly.
 
@@ -57,6 +58,7 @@ gh --version
 gt version
 jq --version
 uv --version
+printf 'cube(10);' > /tmp/t.scad && xvfb-run -a openscad --render --imgsize=800,600 -o /tmp/t.png /tmp/t.scad && stat -c%s /tmp/t.png
 /opt/hermes/.venv/bin/python3 -c "import caldav; print('caldav version:', caldav.__version__)"
 ```
 
