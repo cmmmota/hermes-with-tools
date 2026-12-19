@@ -54,7 +54,7 @@ RUN url="https://dl.k8s.io/release/${KUBECTL_VERSION}/bin/linux/$(dpkg --print-a
 # git's HTTPS pushes from the same token, so no login state lives on the PVC.
 # The update notifier is off: uid 10000 cannot replace /usr/local/bin/gt anyway.
 # renovate: datasource=gitea-releases depName=gitea/cli
-ARG GT_VERSION=v2.2.0
+ARG GT_VERSION=v2.3.0
 ENV GITEA_CLI_NO_UPDATE_NOTIFIER=1
 RUN version="${GT_VERSION#v}" \
     && asset="gitea-cli-${version}-linux-$(dpkg --print-architecture)" \
