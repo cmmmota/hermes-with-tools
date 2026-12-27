@@ -7,6 +7,12 @@ on:
     paths:
       - Dockerfile
       - .github/workflows/build.yaml
+  # PRs get a build-only check: the same build runs, but nothing is pushed
+  # and no release is published. Publishing stays on main.
+  pull_request:
+    paths:
+      - Dockerfile
+      - .github/workflows/build.yaml
   workflow_dispatch:
 
 jobs:
@@ -30,7 +36,9 @@ jobs:
 
       # Gitea's registry refuses the job token (it carries no package scope),
       # so pushes use ci-bot's write:package token, a BCDHome org secret.
+      # PR checks build only, so they never log in.
       - name: Log in to Gitea
+        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
         with:
           registry: gitea.bcdhome.net
@@ -67,7 +75,8 @@ jobs:
         uses: docker/build-push-action@v7
         with:
           context: .
-          push: true
+          # PRs validate the build only; push + release happen on main.
+          push: ${{ github.event_name != 'pull_request' }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
@@ -78,6 +87,7 @@ jobs:
   # also gives Renovate a compare anchor for the next release.
   release:
     needs: build-and-push
+    if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
       contents: write
