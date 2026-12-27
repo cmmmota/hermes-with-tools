@@ -115,6 +115,29 @@ RUN --mount=type=cache,target=/root/.npm \
     npm install -g --prefix /usr/local --allow-scripts=@anthropic-ai/claude-code \
         "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
     && claude --version
+# agy (Google Antigravity CLI) has no pinned release channel: the official
+# installer resolves the latest build from a per-arch manifest and verifies its
+# sha512, and the binary self-updates on run. This mirrors that: fetch the
+# manifest, check the tarball against its sha512, and install the single
+# `antigravity` binary as /usr/local/bin/agy. The installer's `agy install`
+# handoff only edits shell profiles for PATH/aliases, which /usr/local/bin
+# already covers, so it is skipped. Auth state lives under $HOME on the PVC;
+# the image only carries the binary. `agy --version` prints the build version.
+RUN case "$(dpkg --print-architecture)" in \
+        amd64) platform=linux_amd64 ;; \
+        arm64) platform=linux_arm64 ;; \
+        *) echo "unsupported arch: $(dpkg --print-architecture)" >&2; exit 1 ;; \
+    esac \
+    && manifest="$(curl -fsSL "https://antigravity-cli-auto-updater-974169037036.us-central1.run.app/manifests/${platform}.json")" \
+    && url="$(printf '%s' "$manifest" | jq -r .url)" \
+    && expected="$(printf '%s' "$manifest" | jq -r .sha512)" \
+    && [ -n "$url" ] && [ -n "$expected" ] && [ "$expected" != "null" ] \
+    && curl -fsSLo /tmp/agy.tar.gz "$url" \
+    && echo "$expected  /tmp/agy.tar.gz" | sha512sum -c - \
+    && tar -xzf /tmp/agy.tar.gz -C /tmp antigravity \
+    && install -m 0755 /tmp/antigravity /usr/local/bin/agy \
+    && rm -f /tmp/agy.tar.gz /tmp/antigravity \
+    && agy --version
 # Start in the writable data dir, where the gateway's terminal already runs by
 # default. In /opt/hermes, uv finds Hermes' own pyproject.toml and tries to build it.
 WORKDIR /opt/data
